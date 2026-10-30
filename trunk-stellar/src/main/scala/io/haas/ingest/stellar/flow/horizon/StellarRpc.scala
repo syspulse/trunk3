@@ -154,7 +154,7 @@ case class StellarRpcTransaction(
   operation_count: Int,
   envelope_xdr: String,
   result_xdr: String,
-  result_meta_xdr: String, 
+  result_meta_xdr: Option[String], 
   fee_meta_xdr: String,
   memo_type: String,
   signatures: Array[String],

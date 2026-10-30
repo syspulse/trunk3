@@ -43,8 +43,20 @@ Free subscription does not support RPC batches
 
 ## Raw 
 
+Get full block:
 ```
 ./sol-block.sh 407647907 jsonParsed >SOL-407647907-jsonparsed.json
+```
+
+Extract transaction by signature or index:
+```
+./sol-extract-tx.sh SOL-407647907-jsonparsed.json 10
+./sol-extract-tx.sh SOL-407647907-jsonparsed.json 3yh2oKBqxUHTj4ANaT6E2rbKxMTepv4m1R88QnnRbryyG2jbiMTGcDgNSPg3BUfG3B4ucFCpG1E8WFGa3o4qWzYR >SOL-3yh2.json
+```
+
+### Replay to Ext format
+```
+./run-trunk.sh -e tx.solana --format=json -f SOL-3yh2.json
 ```
 
 ## Fails

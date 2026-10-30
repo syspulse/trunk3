@@ -22,10 +22,9 @@ object Dependencies {
     lazy val janinoVersion = "3.0.16" //"3.1.6" //"3.0.16"
     lazy val elastic4sVersion = "7.17.3"
 
-    lazy val skelVersion = "0.18.0"
-    //lazy val extVersion = "0.17.0"
+    lazy val skelVersion = "0.20.0"    
 
-    lazy val appVersion = "0.20.0"
+    lazy val appVersion = "0.21.0"
     lazy val jarPrefix = ""
     
     lazy val appDockerRoot = "/app"

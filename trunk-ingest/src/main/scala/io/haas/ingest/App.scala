@@ -286,10 +286,16 @@ object App extends skel.Server {
             Some(new vechain.flow.rpc.PipelineTx(orf(config,config.feedTransaction,config.feed,config.outputTx,config.output)))
 
           // Stellar
+          case "block" if config.feed.startsWith(stellar.StellarURI.PREFIX) =>
+            Some(new stellar.flow.horizon.PipelineBlock(orf(config,config.feedBlock,config.feed,config.outputBlock,config.output)))
           case "block.stellar" =>
             Some(new stellar.flow.horizon.PipelineBlock(orf(config,config.feedBlock,config.feed,config.outputBlock,config.output)))
+          case "transaction" if config.feed.startsWith(stellar.StellarURI.PREFIX) =>
+            Some(new stellar.flow.horizon.PipelineTransaction(orf(config,config.feedTransaction,config.feed,config.outputTransaction,config.output)))
           case "transaction.stellar" =>
             Some(new stellar.flow.horizon.PipelineTransaction(orf(config,config.feedTransaction,config.feed,config.outputTransaction,config.output)))          
+          case "tx" if config.feed.startsWith(stellar.StellarURI.PREFIX) =>
+            Some(new stellar.flow.horizon.PipelineTransaction(orf(config,config.feedTransaction,config.feed,config.outputTransaction,config.output)))
           case "tx.stellar" =>
             Some(new stellar.flow.horizon.PipelineTransaction(orf(config,config.feedTransaction,config.feed,config.outputTransaction,config.output)))
           // case "tx.stellar" =>
@@ -351,6 +357,8 @@ object App extends skel.Server {
             Some(new eth.flow.rpc3.PipelineTokenTransfer(orf(config,config.feedTransaction,config.feed,config.outputTransaction,config.output)))
           case "tx.extractor" | "tx.ethereum" | "tx.etl" =>
             Some(new eth.flow.rpc3.PipelineTxETL(orf(config,config.feedTransaction,config.feed,config.outputTransaction,config.output)))
+          case "block.extractor" | "block.ethereum" | "block.etl" =>
+            Some(new eth.flow.rpc3.PipelineBlockETL(orf(config,config.feedTransaction,config.feed,config.outputTransaction,config.output)))
 
           // Ethereum mempool
           case "mempool" => 

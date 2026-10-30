@@ -32,7 +32,7 @@ case class Transaction(
 
   inp: String,          // input_xdr
   res: String,          // result_xdr
-  meta: String,         // result_meta_xdr
+  meta: Option[String],         // result_meta_xdr
   feemeta: String,      // fee_meta_xdr
 
   mtype: String,        // memo_type

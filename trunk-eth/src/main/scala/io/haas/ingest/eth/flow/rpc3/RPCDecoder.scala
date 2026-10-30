@@ -664,84 +664,118 @@ trait RPCDecoder[T] extends Decoder[T,RpcBlock,RpcTx,RpcTokenTransfer,RpcLog,Rpc
     }
   }
 
-  def decodeTransactions(block: RpcBlock)(implicit config:Config,uri:String): (Seq[Transaction],Seq[RpcReceipt]) = {
+  def toTransaction(block: RpcBlock,tx: RpcTx, receipt: Option[RpcReceipt], logs: Array[RpcLog])(fmtAddr:String): Transaction = {
+    val transaction_index = EthUtil.toLong(tx.transactionIndex).toInt
+    
     val b = block.result.get
-
     val ts = EthUtil.toLong(b.timestamp)
     val block_number = EthUtil.toLong(b.number)
 
+    Transaction(
+      ts * 1000L,
+      transaction_index,
+      tx.hash,
+      block_number,
+
+      formatAddr(tx.from,fmtAddr),
+      formatAddr(tx.to,fmtAddr),
+      
+      EthUtil.toLong(tx.gas),
+      tx.gasPrice.map(EthUtil.toBigInt(_)),
+      tx.input,
+      EthUtil.toBigInt(tx.value),
+
+      EthUtil.toBigInt(tx.nonce),
+      
+      tx.maxFeePerGas.map(EthUtil.toBigInt(_)), //tx.max_fee_per_gas,
+      tx.maxPriorityFeePerGas.map(EthUtil.toBigInt(_)), //tx.max_priority_fee_per_gas, 
+
+      tx.`type`.map(r => EthUtil.toLong(r).toInt),
+
+      receipt.map(r => EthUtil.toLong(r.cumulativeGasUsed)).getOrElse(0L), //0L,//tx.receipt_cumulative_gas_used, 
+      receipt.map(r => EthUtil.toLong(r.gasUsed)).getOrElse(0L), //0L,//tx.receipt_gas_used, 
+      receipt.map(r => formatAddr(r.contractAddress,fmtAddr)).flatten, //tx.receipt_contract_address, 
+      Some(b.receiptsRoot), //tx.receipt_root, 
+      receipt.flatMap(r => r.status.map(EthUtil.toLong(_).toInt)), //tx.receipt_status, 
+      receipt.map(_.effectiveGasPrice.map(r => EthUtil.toBigInt(r))).flatten, //tx.receipt_effective_gas_price
+
+      logs = Some(logs.map( r => {
+        LogTx(
+          EthUtil.toLong(r.logIndex).toInt,
+          formatAddr(r.address,fmtAddr),
+          r.data,
+          r.topics
+        )
+      }))
+    )
+  }
+
+  def toBlock(block: RpcBlock)(implicit config:Config): Block = {
+    val b = block.result.get
+    Block(
+      EthUtil.toLong(b.number),
+      b.hash,
+      b.parentHash,
+      b.nonce,
+      b.sha3Uncles,
+      b.logsBloom,
+      b.transactionsRoot,
+      b.stateRoot,
+      b.receiptsRoot,
+      formatAddr(b.miner,config.formatAddr),
+      EthUtil.toBigInt(b.difficulty),
+      b.totalDifficulty.map(EthUtil.toBigInt(_)),
+      EthUtil.toLong(b.size),
+      b.extraData,
+      EthUtil.toLong(b.gasLimit),
+      EthUtil.toLong(b.gasUsed),
+      EthUtil.toLong(b.timestamp) * 1000L,
+      b.transactions.size,
+      b.baseFeePerGas.map(d => EthUtil.toLong(d))
+    )
+  }
+
+  def decodeTransactions0[T](block: RpcBlock, process:(RpcBlock,RpcTx,Option[RpcReceipt],Array[RpcLog]) => T)(implicit config:Config,uri:String): (Seq[T],Seq[RpcReceipt]) = {
+    val b = block.result.get
+    // val ts = EthUtil.toLong(b.timestamp)
+    val block_number = EthUtil.toLong(b.number)
     log.info(s"Block(${block_number},${b.transactions.size})")
       
     val receipts:Map[String,RpcReceipt] = decodeReceipts(block)
     
-    val txx = b.transactions
-    .filter(tx => {
-      // filter tx if fitler is specified
-      config.filter.size == 0 || config.filter.contains(tx.hash)
-    })
-    .map{ tx:RpcTx => {
-      val transaction_index = EthUtil.toLong(tx.transactionIndex).toInt
-      val logs = receipts.get(tx.hash).get.logs
-      val receipt = receipts.get(tx.hash)
-      
-      Transaction(
-        ts * 1000L,
-        transaction_index,
-        tx.hash,
-        block_number,
+    val txx = b.transactions.toSeq
+      .filter(tx => {
+        // filter tx if fitler is specified
+        config.filter.size == 0 || config.filter.contains(tx.hash)
+      })
+      .map { tx =>
+        val receipt = receipts.get(tx.hash)
+        val logs = receipts.get(tx.hash).get.logs
 
-        formatAddr(tx.from,config.formatAddr),
-        formatAddr(tx.to,config.formatAddr),
-        
-        EthUtil.toLong(tx.gas),
-        tx.gasPrice.map(EthUtil.toBigInt(_)),
-        tx.input,
-        EthUtil.toBigInt(tx.value),
-
-        EthUtil.toBigInt(tx.nonce),
-        
-        tx.maxFeePerGas.map(EthUtil.toBigInt(_)), //tx.max_fee_per_gas,
-        tx.maxPriorityFeePerGas.map(EthUtil.toBigInt(_)), //tx.max_priority_fee_per_gas, 
-
-        tx.`type`.map(r => EthUtil.toLong(r).toInt),
-
-        receipt.map(r => EthUtil.toLong(r.cumulativeGasUsed)).getOrElse(0L), //0L,//tx.receipt_cumulative_gas_used, 
-        receipt.map(r => EthUtil.toLong(r.gasUsed)).getOrElse(0L), //0L,//tx.receipt_gas_used, 
-        receipt.map(r => formatAddr(r.contractAddress,config.formatAddr)).flatten, //tx.receipt_contract_address, 
-        Some(b.receiptsRoot), //tx.receipt_root, 
-        receipt.flatMap(r => r.status.map(EthUtil.toLong(_).toInt)), //tx.receipt_status, 
-        receipt.map(_.effectiveGasPrice.map(r => EthUtil.toBigInt(r))).flatten, //tx.receipt_effective_gas_price
-
-        logs = Some(logs.map( r => {
-          LogTx(
-            EthUtil.toLong(r.logIndex).toInt,
-            formatAddr(r.address,config.formatAddr),
-            r.data,
-            r.topics
-          )
-        }))
-      )
-    }}
-    .map(tx => {
-      if( config.cmd == "replay" && config.filter.size > 0) {
-        // replay mode, fix index and count for tx to be recognized by Detectors (must be 1 in 1 block)
-        tx.copy(i = 0)
-
-      } else
-        tx
-    })
-    .toSeq
-
-    // if(receipts.size == b.transactions.size) {
-    //   // commit cursor only if all transactions receipts recevied !
-    //   cursor.commit(block_number)
-    // }
+        process(block,tx,receipt,logs)
+      }
 
     (txx,receipts.values.toSeq)
   }
 
+  def decodeTransactions(block: RpcBlock)(implicit config:Config,uri:String): (Seq[Transaction],Seq[RpcReceipt]) = {
+    decodeTransactions(block, (b, tx, receipt, logs) => toTransaction(b, tx, receipt, logs)(config.formatAddr))
+  }
+
+  def decodeTransactions(block: RpcBlock, toTx: (RpcBlock,RpcTx,Option[RpcReceipt],Array[RpcLog]) => Transaction)(implicit config:Config,uri:String): (Seq[Transaction],Seq[RpcReceipt]) = {
+    val (txx0,receipts) = decodeTransactions0(block, toTx)
+    val txx = txx0.map(tx => {
+      if( config.cmd == "replay" && config.filter.size > 0) {
+        // replay mode, fix index and count for tx to be recognized by Detectors (must be 1 in 1 block)
+        tx.copy(i = 0)
+      } else
+        tx
+    })
+
+    (txx,receipts)
+  }
+
   def decodeBlocks[B](transactions: Seq[String],process:(RpcTx) => B)(implicit config:Config,uri:String): Seq[B] = {
-    
     if(transactions.size == 0)
       return Seq()
     
@@ -756,9 +790,7 @@ trait RPCDecoder[T] extends Decoder[T,RpcBlock,RpcTx,RpcTokenTransfer,RpcLog,Rpc
       val rsp = requests.post(uri, data = json,headers = Map("content-type" -> "application/json","accept-encoding" -> config.compression))
       val blocks:Seq[B] = rsp.statusCode match {
         case 200 =>
-          
           val batchRsp = rsp.text()
-          
           try {
             if(batchRsp.contains("""error""") && batchRsp.contains("""code""")) {
               throw new Exception(s"${rsp}")

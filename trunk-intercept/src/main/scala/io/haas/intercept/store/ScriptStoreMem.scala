@@ -1,57 +1,48 @@
 package io.haas.intercept.store
 
-import scala.util.Try
-import scala.util.{Success,Failure}
-import scala.collection.immutable
-
-import akka.actor.typed.ActorRef
-import akka.actor.typed.Behavior
-import akka.actor.typed.scaladsl.Behaviors
+import scala.concurrent.{Future, ExecutionContext}
 import com.typesafe.scalalogging.Logger
-
-import io.jvm.uuid._
 
 import io.haas.intercept.Script
 
 class ScriptStoreMem extends ScriptStore {
   val log = Logger(s"${this}")
-  
+
+  implicit private val ec: ExecutionContext = scala.concurrent.ExecutionContext.global
+
   var scripts: Map[String,Script] = Map()
 
-  def all:Seq[Script] = scripts.values.toSeq
+  def all: Future[Seq[Script]] = Future.successful(scripts.values.toSeq)
 
-  def size:Long = scripts.size
+  def size: Future[Long] = Future.successful(scripts.size.toLong)
 
-  def +(o:Script):Try[Script] = { 
+  def +(o:Script): Future[Script] = {
     scripts = scripts + (o.id -> o)
     log.debug(s"add: ${o}")
-    Success(o)
+    Future.successful(o)
   }
 
-  def del(id:String):Try[String] = { 
+  def del(id:String): Future[String] = {
     val sz = scripts.size
-    scripts = scripts - id;
+    scripts = scripts - id
     log.info(s"del: ${id}")
-    if(sz == scripts.size) Failure(new Exception(s"not found: ${id}")) else Success(id)  
+    if(sz == scripts.size) Future.failed(new Exception(s"not found: ${id}"))
+    else Future.successful(id)
   }
 
-  def ?(id:String):Try[Script] = scripts.get(id) match {
-    case Some(u) => Success(u)
-    case None => Failure(new Exception(s"not found: ${id}"))
+  def ?(id:String): Future[Script] = scripts.get(id) match {
+    case Some(u) => Future.successful(u)
+    case None => Future.failed(new Exception(s"not found: ${id}"))
   }
-    
-  def clear():Try[ScriptStore] = {
+
+  def clear(): Future[ScriptStore] = {
     scripts = Map()
-    Success(this)
+    Future.successful(this)
   }
 
-  def update(id:String,src:String):Try[Script] = {
-    this.?(id) match {
-      case Success(o) => 
-        val o1 = modify(o,src)
-        this.+(o1)
-        Success(o1)
-      case f => f
+  def update(id:String, src:String): Future[Script] = {
+    ?(id).flatMap { o =>
+      this.+(modify(o, src))
     }
   }
 }

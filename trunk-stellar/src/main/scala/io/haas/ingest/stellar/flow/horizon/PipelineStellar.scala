@@ -51,6 +51,8 @@ import akka.stream.scaladsl.Sink
 
 import io.haas.core.RetryException
 import io.haas.ingest.CursorBlock
+import io.haas.reorg.{ReorgBlock,ReorgBlock1,ReorgBlock2}
+import akka.stream.Attributes
 
 // ATTENTION !!!
 // throttle is overriden in Config to support batchable retries !
@@ -62,41 +64,49 @@ abstract class PipelineStellar[T,O <: skel.Ingestable,E <: skel.Ingestable](conf
 
   val cursor = new CursorBlock("BLOCK-stellar")(config) 
   implicit val uri:StellarURI = StellarURI(config.feed,config.apiToken)
+
+  val txLimit = config.options.getOrElse("txLimit","-1").toInt
+  val includeFailed = config.options.get("includeFailed").map(_.toBoolean)
+  
+  private val rpcHeaders: Map[String, String] = Map(
+    "content-type" -> "application/json",
+    // Ask server to gzip responses (requests-scala will transparently decompress).
+    "accept-encoding" -> config.compression
+  )
     
   override def source(feed:String) = {
     feed.split("://|:").toList match {
-      case "http" :: _ | "https" :: _ | "stellar" :: _ => 
-
-        // val rpcUri = StellarURI(feed)
-        // val uri = rpcUri.uri
-        log.info(s"uri=${uri.uri}")
+      case ("http" | "https" | StellarURI.PREFIX | StellarURI.PREFIX_TESTNET | StellarURI.PREFIX_MAINNET | StellarURI.PREFIX_FUTURENET) :: _ => 
         
-        val blockStr = 
-          (config.block.split("://").toList match {
-            // start from latest and save to file
-            case "latest" :: file :: Nil => cursor.setFile(file).read()
-              "latest"
-            case "last" :: file :: Nil => cursor.setFile(file).read()
-              "latest"
-            case "latest" :: Nil =>  // use default file
-              cursor.setFile("").read()
-              "latest"
+        //log.info(s"uri=${uri.uri}")
+        val blockStr = setCursorBlock(cursor,(txs: Seq[String]) => throw new Exception("not implemented"))
+        
+        // val blockStr = 
+        //   (config.block.split("://").toList match {
+        //     // start from latest and save to file
+        //     case "latest" :: file :: Nil => cursor.setFile(file).read()
+        //       "latest"
+        //     case "last" :: file :: Nil => cursor.setFile(file).read()
+        //       "latest"
+        //     case "latest" :: Nil =>  // use default file
+        //       cursor.setFile("").read()
+        //       "latest"
 
-            case "file" :: file :: Nil => cursor.setFile(file).read()
-            case "file" :: Nil => cursor.read()
+        //     case "file" :: file :: Nil => cursor.setFile(file).read()
+        //     case "file" :: Nil => cursor.read()
 
-            case "list" :: file :: Nil => 
-              val data = os.read(os.Path(file,os.pwd))
-              val list = data.split("[\\n,]").filter(!_.isBlank).map(_.toLong)
-              cursor.setList(list.toSeq)
-              list.head.toString
+        //     case "list" :: file :: Nil => 
+        //       val data = os.read(os.Path(file,os.pwd))
+        //       val list = data.split("[\\n,]").filter(!_.isBlank).map(_.toLong)
+        //       cursor.setList(list.toSeq)
+        //       list.head.toString
 
-            // start block and save to file (10://file.txt)
-            case block :: file :: Nil => cursor.setFile(file).read(); 
-              block
+        //     // start block and save to file (10://file.txt)
+        //     case block :: file :: Nil => cursor.setFile(file).read(); 
+        //       block
 
-            case _ => config.block
-          })
+        //     case _ => config.block
+        //   })
 
 
         val blockStart:Long = blockStr.strip match {
@@ -122,10 +132,12 @@ abstract class PipelineStellar[T,O <: skel.Ingestable,E <: skel.Ingestable](conf
         }
         
         val blockEnd = config.blockEnd match {
-          case "" => Int.MaxValue
+          case "" => 
+            cursor.blockEnd
+            //Int.MaxValue
           case "latest" => blockStart
           case hex if hex.startsWith("0x") =>
-            java.lang.Long.parseLong(hex,16).toLong
+            java.lang.Long.parseLong(hex,16).toInt
           case _ @ dec =>
             dec.toLong
         }
@@ -136,15 +148,14 @@ abstract class PipelineStellar[T,O <: skel.Ingestable,E <: skel.Ingestable](conf
 
         val sourceTick = Source.tick(
           FiniteDuration(10,TimeUnit.MILLISECONDS), 
-          //FiniteDuration(config.ingestCron.toLong,TimeUnit.SECONDS),
           FiniteDuration(config.throttle,TimeUnit.MILLISECONDS),
-          s"ingest-stellar-${feed}"
+          s"${uri.uri}"
         )
-                
-        // ------- Flow ------------------------------------------------------------------------------------
+        
+        // ------- Flow ------------------------------------------------------------------------------------        
         sourceTick
           .map(h => {
-            log.debug(s"Cron --> ${h}")
+            log.debug(s"Cron --> ${uri.uri}")
 
             // request latest block to know where we are from current
             val rsp = try {
@@ -166,37 +177,80 @@ abstract class PipelineStellar[T,O <: skel.Ingestable,E <: skel.Ingestable](conf
               total - 1
             }
                         
-            log.info(s"last=${lastBlock}, current=${cursor.get()}, lag=${config.blockLag}")
+            val currentBlock = cursor.get()
+            log.info(s"Cursor: last=${lastBlock}, current=${currentBlock}, distance=${lastBlock - currentBlock}, lag=${config.blockLag}, reorg=${config.blockReorg}")
             lastBlock - config.blockLag
           })
-          .mapConcat(lastBlock => {
-            cursor.get() to lastBlock            
-          })          
-          // batch limiter with a small tiny throttle
-          .groupedWithin(config.blockBatch,FiniteDuration( 50L ,TimeUnit.MILLISECONDS)) 
-          .map(blocks => 
-            // distinct and checking for current commit this is needed because of backpressure in groupedWithin when Sink is restarted (like Kafka reconnect)
-            // when downstream backpressur is working, it generated for every Cron tick a new Range which produces
-            // duplicates since commit is not changing. 
-            // Example: 
-            // PipelineRPC.scala:237] --> Vector(61181547, 61181548, 61181549, 61181547, 61181548)
-            // PipelineRPC.scala:237] --> Vector(61181549, 61181550, 61181547, 61181548, 61181549)
-            blocks
-            .distinct
-            .filter(b => 
-              b <= blockEnd 
-              && 
-              b >= cursor.get() 
-            )
-          )
-          .takeWhile(blocks =>  // limit flow by the specified end block
-            blocks.filter(_ <= blockEnd).size > 0
-          )
-          .mapConcat(blocks => {
-            log.info(s"--> ${blocks}")
-            blocks
+          .map(lastBlock => {
+            // ATTENTION:
+            // lag and reorg are not compatible !
+
+            val bb = 
+              if(cursor.blockList.size > 0) {
+                // selected list
+                cursor.getList()
+              }
+              else
+              if(config.blockReorg == 0 || cursor.get() < (lastBlock - config.blockReorg))              
+                // normal fast operation or reorg before the tip
+                cursor.get() to lastBlock
+              else {
+                // reorg is not supported for stellar
+                //reorg.range(cursor.get(),lastBlock)
+                log.warn(s"reorg is not supported for stellar: ${cursor.get()} -> ${lastBlock}")
+                cursor.get() to lastBlock
+              }
+            
+            bb.grouped(config.blockBatch)
+            //bb.take(config.blockBatch)
           })
-          .map( block => {            
+          // flatted seq of batchs to stream of batches
+          .mapConcat(bb => bb)
+
+          // limit flow by the specified end block
+          .takeWhile(blocks => {
+            //blocks.filter(_ <= blockEnd).size > 0
+            blockEnd == Long.MaxValue ||
+            blocks.size == 0 ||              
+            blocks.find(_ <= blockEnd).isDefined
+            
+          })          
+          .map( blocks => {
+
+            // filter until the last block
+            val blocks0 = blocks.filter(_ <= blockEnd)
+            if(blocks0.size == 0) {
+              Seq.empty
+            } else {
+              log.info(s"--> ${blocks0.toVector}")
+
+              val blocks1 = if(cursor.last() != 0) 
+                blocks0.filter(_ > cursor.last())
+              else
+                blocks0
+              
+              val blocks2 = if(blocks1.size != blocks0.size && cursor.last() != 0) {
+                val blocksOld = blocks0.filter(_ < cursor.last())
+                log.warn(s">>>> PAST=${blocksOld}: last=${cursor.last()}")
+                blocks1
+              } else
+                blocks1
+
+              val blocks = blocks2             
+
+              // if limit is specified, take the last limit
+              val blockForget = if(config.blockLimit > 0) 
+                //blocks.takeRight(config.blockLimit) 
+                blocks.take(config.blockLimit) 
+              else 
+                blocks
+
+              blockForget
+            }
+          })
+          .mapConcat(bb => bb)        
+          .map(block => {
+
             try {
               val rsp = requests.get(uri.uri + s"/ledgers/${block}", 
                 headers = Map("content-type" -> "application/json")
@@ -217,8 +271,15 @@ abstract class PipelineStellar[T,O <: skel.Ingestable,E <: skel.Ingestable](conf
               case e:Exception => 
                 log.error(s"failed to get block: ${block}",e)
                 throw e
-            }
-          })          
+            }                          
+          })
+          .throttle(1,FiniteDuration(config.blockThrottle,TimeUnit.MILLISECONDS)) // throttle fast range group 
+          .log(s"Source: feed=${feed}")
+          .addAttributes(
+            Attributes.logLevels(
+              onElement = Attributes.LogLevels.Off,
+              onFinish = Attributes.LogLevels.Warning,
+              onFailure = Attributes.LogLevels.Error))          
           .map(b => ByteString(b))
       
       case _ => super.source(feed)
@@ -226,29 +287,57 @@ abstract class PipelineStellar[T,O <: skel.Ingestable,E <: skel.Ingestable](conf
   }
 
   
-  def decodeTransactions(b: StellarRpcBlock):Seq[StellarRpcTransaction] = {
-    if(b.successful_transaction_count + b.failed_transaction_count > 0) {
-      val txRsp = requests.get(uri.uri + s"/ledgers/${b.sequence}/transactions?limit=200",headers = Map("content-type" -> "application/json"))      
-      
-      log.debug(s"${txRsp}")
+  /** Horizon max page size; paginate with `cursor` + `paging_token`, not numeric offsets. */
+  private val MAX_PAGE = 200
 
-      val txx:Seq[StellarRpcTransaction] = txRsp.statusCode match {
-        case 200 =>          
-          try {
-            val embedded = txRsp.text().parseJson.convertTo[StellarRpcTransactions]
-                        
-            embedded._embedded.records.toSeq
+  def decodeTransactions(b: StellarRpcBlock, limit: Int = txLimit, failed: Option[Boolean] = includeFailed): Seq[StellarRpcTransaction] = {
+    val total = b.successful_transaction_count + b.failed_transaction_count
+    if (total <= 0) Seq.empty
+    else {
+      val maxTx = if (limit > 0) math.min(limit, total) else total
+      val baseUrl = uri.uri + s"/ledgers/${b.sequence}/transactions"
 
-          } catch {
-            case e:Exception =>
-              log.error(s"could not parse tx: ${txRsp}",e)
-              Seq()
+      @annotation.tailrec
+      def fetch(cursor: Option[String], acc: Seq[StellarRpcTransaction]): Seq[StellarRpcTransaction] = {
+        if (acc.size >= maxTx) acc.take(maxTx)
+        else {
+          val pageLimit = math.min(MAX_PAGE, maxTx - acc.size)
+          val params =
+            Seq(s"limit=$pageLimit", "order=asc") ++
+              cursor.toSeq.map(c => s"cursor=$c") ++
+              failed.toSeq.map(f => s"include_failed=$f")
+          val url = baseUrl + "?" + params.mkString("&")
+
+          log.debug(s"${b.sequence}/${cursor} => ${url}")
+          val txRsp = requests.get(url, headers = rpcHeaders)
+          log.debug(s"${txRsp}")
+
+          val page: Seq[StellarRpcTransaction] = txRsp.statusCode match {
+            case 200 =>
+              try {
+                txRsp.text().parseJson.convertTo[StellarRpcTransactions]._embedded.records.toSeq
+              } catch {
+                case e: Exception =>
+                  log.error(s"could not parse tx: ${txRsp}", e)
+                  Seq.empty
+              }
+            case _ =>
+              log.warn(s"could not get transactions batch: ${txRsp}")
+              Seq.empty
           }
-        case _ => 
-          log.warn(s"could not get transactions batch: ${txRsp}")
-          Seq()
+
+          if (page.isEmpty) acc
+          else {
+            val merged = acc ++ page
+            if (page.size < pageLimit) merged.take(maxTx)
+            else 
+              // ATTENTION: recursive call
+              fetch(Some(page.last.paging_token), merged)
+          }
+        }
       }
-      txx
-    } else Seq()
-  } 
+
+      fetch(None, Seq.empty)
+    }
+  }
 }

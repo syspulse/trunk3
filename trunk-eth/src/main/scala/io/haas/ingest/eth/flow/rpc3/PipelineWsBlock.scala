@@ -34,7 +34,7 @@ import io.haas.ingest.eth._
 
 import io.syspulse.skel.blockchain.eth.EthUtil
 
-import io.haas.ingest.eth._
+import io.haas.ingest.eth
 import io.haas.ingest.eth.BlockJson
 import io.haas.ingest.eth.BlockJson._
 
@@ -43,61 +43,10 @@ import io.haas.core.RetryException
 import io.haas.ingest.eth.flow.rpc3.EthRpcJson._
 import io.haas.ingest.PipelineIngest
 
-abstract class PipelineWsHead[E <: skel.Ingestable](config:Config)
-  (implicit val fmtE:JsonFormat[E],parqEncoders:ParquetRecordEncoder[E],parsResolver:ParquetSchemaResolver[E]) extends 
-  PipelineFlowWS[RpcSubscriptionHeadResult,Block,E](config) {
-  
-  def apiSuffix():String = s"/stream.block"
+class PipelineWsBlock(config:Config) extends PipelineWsHead[eth.Block,eth.Transaction](config) {
 
-  def decodeBlock(b:Block):Seq[Transaction] = {
-    val blockHex = s"0x${b.i.toHexString}"
-    val req = 
-      s"""{
-            "jsonrpc":"2.0","method":"eth_getBlockByNumber",
-            "params":["${blockHex}",true],
-            "id":0
-          }""".trim.replaceAll("\\s+","")  
-
-    val txxReceipts = try {
-      val rsp = requests.post(config.rpcUrl, data = req,headers = Map("content-type" -> "application/json","accept-encoding" -> config.compression))
-      val body = rsp.text()
-      
-      rsp.statusCode match {
-        case 200 => //
-          log.trace(s"${body}")
-        case _ => 
-          // retry
-          log.error(s"RPC error: ${rsp.statusCode}: ${body}")
-          throw new RetryException(s"${rsp.statusCode}")
-      }
-                      
-      val blocks = parseBlock(body)
-      if(! blocks.isEmpty) {
-        Some(decodeTransactions(blocks.head)(config,config.rpcUrl))
-      } else 
-        None
-
-    } catch {
-      case e:Exception =>
-        log.error(s"failed to get batch: '${req}'",e)
-        None
-    }
-
-    txxReceipts.map(_._1).getOrElse(Seq.empty)
-  }
-
-  def parse(data:String):Seq[RpcSubscriptionHeadResult] = {
-    val h = parseHead(data)
-    if(h.isDefined) {
-      latestTs.set(EthUtil.toLong(h.get.timestamp) * 1000L)
-      Seq(h.get)
-    } else 
-      Seq.empty
-  }
-
-  def convert(b:RpcSubscriptionHeadResult):Block = {
-    
-    val blk = Block(
+  def convert(b:RpcSubscriptionHeadResult):eth.Block = {
+    val blk = eth.Block(
       EthUtil.toLong(b.number),
       b.hash,
       b.parentHash,
@@ -131,11 +80,11 @@ abstract class PipelineWsHead[E <: skel.Ingestable](config:Config)
     blk
   }
 
-}
-
-class PipelineWsBlock(config:Config) extends PipelineWsHead[Block](config) {
-
-  def transform(b: Block): Seq[Block] = {
+  def transform(b: eth.Block): Seq[eth.Block] = {
     Seq(b)
+  }
+
+  def convertTransaction(block:eth.Block,txx:Seq[eth.Transaction]):Seq[eth.Transaction] = {
+    txx
   }
 }

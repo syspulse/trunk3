@@ -40,23 +40,53 @@ import io.haas.ingest.eth.TransactionJson._
 import io.haas.ingest.eth.BlockJson
 import io.haas.ingest.eth.BlockJson._
 
+import io.syspulse.skel.blockchain.eth.EthUtil
+
 import io.haas.ingest.eth.flow.rpc3.EthRpcJson._
 import io.haas.ingest.PipelineIngest
 
-
-class PipelineWsBlockTransaction(config:Config) extends PipelineWsHead[Block](config) {
+class PipelineWsBlockTransaction(config:Config) extends PipelineWsBlock(config) {
     
-  def transform(b: Block): Seq[Block] = {
-    val txs = decodeBlock(b)
+  override def transform(b: Block): Seq[Block] = {
+    val txs = decodeBlock(b.i)
     Seq(
       b.copy(tx = Some(txs.toArray),txn = txs.size)
     )
   }
 }
 
-class PipelineWsTransaction(config:Config) extends PipelineWsHead[Transaction](config) {
+class PipelineWsTransaction(config:Config) extends PipelineWsHead[Transaction,Transaction](config) {
 
-  def transform(b: Block): Seq[Transaction] = {
-    decodeBlock(b)
+  def convert(b:RpcSubscriptionHeadResult):Transaction = {
+    Transaction(
+      EthUtil.toLong(b.timestamp) * 1000L,
+      0,
+      "",
+      EthUtil.toLong(b.number),
+      "",
+      None,
+      0L,
+      None,
+      "",
+      BigInt(0),
+      BigInt(0),
+      None,
+      None,
+      None,
+      0L,
+      0L,
+      None,
+      None,
+      None,
+      None
+    )
+  }
+
+  def transform(t: Transaction): Seq[Transaction] = {
+    decodeBlock(t.blk)
+  }
+
+  def convertTransaction(block:Block,txx:Seq[Transaction]):Seq[Transaction] = {
+    txx
   }
 }

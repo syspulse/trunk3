@@ -208,7 +208,10 @@ abstract class PipelineSolana[T,O <: skel.Ingestable,E <: skel.Ingestable](confi
             log.info(s"--> ${blocks}")
 
             val blocksReq = blocks
-              .takeRight(if(config.blockLimit > 0) config.blockLimit else blocks.size)
+              
+              //.takeRight(if(config.blockLimit > 0) config.blockLimit else blocks.size)
+              .take(if(config.blockLimit > 0) config.blockLimit else blocks.size)
+
               .map(block => {              
                 // ATTENTION: block is slot !!!
                 s"""{ "jsonrpc":"2.0","method":"getBlock", "params":[${block},{"encoding":"${encoding}","maxSupportedTransactionVersion":${maxSupportedTransactionVersion},"transactionDetails":"${transactionDetails}","rewards":${rewards} }], "id":${block} }"""

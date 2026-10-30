@@ -58,7 +58,8 @@ import io.haas.reorg.{ReorgBlock,ReorgBlock1,ReorgBlock2}
 
 abstract class PipelineFlowWS[T,O <: Ingestable,E <: Ingestable](config:Config)
   (implicit fmt:JsonFormat[E],parqEncoders:ParquetRecordEncoder[E],parsResolver:ParquetSchemaResolver[E])
-  extends PipelineIngest[T,O,E](config.copy(throttle = 0L))(fmt,parqEncoders,parsResolver) with RPCDecoder[E] {
+  extends PipelineIngest[T,O,E](config.copy(throttle = 0L))(fmt,parqEncoders,parsResolver) 
+  with RPCDecoder[E] {
 
   val delta = true
 

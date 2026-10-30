@@ -207,7 +207,13 @@ abstract class PipelineRPC[T,O <: skel.Ingestable,E <: skel.Ingestable]
             log.info(s"--> ${blocks}")
 
             val blockHashes = {
-              askBlockHashes(uri,if(config.blockLimit > 0) blocks.takeRight(config.blockLimit) else blocks)
+              askBlockHashes(uri,
+                if(config.blockLimit > 0) 
+                  //blocks.takeRight(config.blockLimit) 
+                  blocks.take(config.blockLimit)
+                else 
+                  blocks
+              )
             }
 
             // if limit is specified, take the last limit

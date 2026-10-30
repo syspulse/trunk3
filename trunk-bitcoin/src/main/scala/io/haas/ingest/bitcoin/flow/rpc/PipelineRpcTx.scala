@@ -37,6 +37,9 @@ import java.util.concurrent.TimeUnit
 
 import io.haas.ingest.Config
 
+object ParqTxIgnore extends skel.serde.ParqIgnore[Tx]
+import ParqTxIgnore._
+
 abstract class PipelineRpcTx[E <: skel.Ingestable](config:Config)
   (implicit val fmtE:JsonFormat[E],parqEncoders:ParquetRecordEncoder[E],parsResolver:ParquetSchemaResolver[E]) extends 
   PipelineRPC[RpcBlock,RpcBlock,E](config) {  

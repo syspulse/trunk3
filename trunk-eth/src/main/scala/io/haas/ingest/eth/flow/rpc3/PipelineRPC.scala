@@ -261,7 +261,11 @@ abstract class PipelineRPC[T,O <: skel.Ingestable,E <: skel.Ingestable]
               // log.info(s"--> ${blocks.toVector}")
 
               // if limit is specified, take the last limit
-              val blockForget = if(config.blockLimit > 0) blocks.takeRight(config.blockLimit) else blocks
+              val blockForget = if(config.blockLimit > 0) 
+                //blocks.takeRight(config.blockLimit) 
+                blocks.take(config.blockLimit) 
+              else 
+                blocks
 
               val ts0 = System.currentTimeMillis()
               val blocksReq = blockForget

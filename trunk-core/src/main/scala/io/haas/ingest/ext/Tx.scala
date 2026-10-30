@@ -31,6 +31,9 @@ case class Tx(
 
   block:Block,
   logs:Array[Log],
+
+  authorizationList:Option[Array[Auth]] = None, // EIP-7702 authorizationList
+  accessList:Option[Array[Acc]] = None,  // EIP-2930 accessList
   
   sim:Option[String] = None, // sim
   

@@ -29,3 +29,23 @@ case class LogTx(
   
   override def toString = Util.toStringWithArray(this)
 }
+
+// EIP-2930 accessList entry (Fat Tx)
+case class AccTx(
+  addr:String,
+  keys:Array[String] = Array(),
+) extends Ingestable {
+  override def toString = Util.toStringWithArray(this)
+}
+
+// EIP-7702 authorizationList entry (Fat Tx)
+case class AuthTx(
+  addr:String,
+  cid:BigInt,   // chainId
+  non:BigInt,   // nonce
+  r:String,
+  s:String,
+  yp:Int,       // yParity
+) extends Ingestable {
+  override def toString = Util.toStringWithArray(this)
+}

@@ -479,6 +479,8 @@ lazy val trunk_ingest = (project in file("trunk-ingest"))
     trunk_intercept
   )
   .enablePlugins(JavaAppPackaging)
+  .enablePlugins(DockerPlugin)
+  .enablePlugins(AshScriptPlugin)
   .settings (
     sharedConfig,
     sharedConfigAssembly,

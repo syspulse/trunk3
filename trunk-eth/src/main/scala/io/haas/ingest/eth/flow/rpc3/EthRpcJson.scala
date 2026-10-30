@@ -72,6 +72,26 @@ case class RpcResult(
 //   "s": "0x12e08dd095d38474c020d34e3c29b34137426e7824a050dab42d37df2ba0ede1"
 // }
 
+case class RpcAccessList(address:String,storageKeys:Array[String])
+
+// EIP-7702 authorizationList entry:
+// {
+//   "address": "0x63e842b054bd624a465454d533c33f573e9c6fae",
+//   "chainId": "0x1",
+//   "nonce": "0x1209e08",
+//   "r": "0x25ba40cdb8f22e73119b7c6359449820fd5decf7523c127871e1bd91a47ee8ba",
+//   "s": "0x6dbe9724d2c394c1ebdb25997dd2b102db6bc65f8209ce52117daea368dda808",
+//   "yParity": "0x0"
+// }
+case class RpcAuthorization(
+  address:String,
+  chainId:String,
+  nonce:String,
+  r:String,
+  s:String,
+  yParity:String
+)
+
 case class RpcTx(
   hash:String,
   nonce:String,
@@ -92,7 +112,9 @@ case class RpcTx(
 
   maxFeePerGas: Option[String] = None,
   maxPriorityFeePerGas: Option[String] = None,
-  //accessList:Option[List[String]] = None,
+  accessList: Option[Array[RpcAccessList]] = None,
+  authorizationList: Option[Array[RpcAuthorization]] = None,
+  yParity: Option[String] = None,
 
   timestamp:Option[Long] = None // NOT FROM RPC !!! used internally for streaming Block timestamp 
 )  extends Ingestable
@@ -226,7 +248,6 @@ case class RpcTokenTransfer(data:String)
 
 
 // --- Mempool ---------------------------------------------------------------------------------------------------------------------------------------
-case class RpcAccessList(address:String,storageKeys:Array[String])
 // case class RpcTxMempool(
 //   ts:Long,
 //   pool:String, // queued, pending
@@ -270,7 +291,9 @@ case class RpcTxRaw(
   chainId: Option[String],
   v: Option[String],
   r: Option[String], // zkSync may not have signature
-  s: Option[String],  
+  s: Option[String],
+  authorizationList: Option[Array[RpcAuthorization]] = None,
+  yParity: Option[String] = None,
 
 ) {
   
@@ -327,7 +350,8 @@ case class RpcMempoolTransaction (
   v:String,
   r:String,
   s:String,
-  yParity:Option[String]
+  yParity:Option[String],
+  authorizationList: Option[Array[RpcAuthorization]] = None
 )
 
 case class RpcMempoolTransactionResult(
@@ -476,11 +500,12 @@ object EthRpcJson extends JsonCommon {
   implicit val jf_ws_head = jsonFormat5(RpcSubscriptionHead)
 
   implicit val jf_rpc_tx_al = jsonFormat2(RpcAccessList)
-  implicit val jf_rpc_tx_raw = jsonFormat19(RpcTxRaw)
+  implicit val jf_rpc_tx_auth = jsonFormat6(RpcAuthorization)
+  implicit val jf_rpc_tx_raw = jsonFormat21(RpcTxRaw)
   implicit val jf_rpc_mem = jsonFormat2(RpcTxPool)
   implicit val jf_rpc_mem_res = jsonFormat3(RpcTxPoolResult)
 
-  implicit val jf_rpc_tx = jsonFormat19(RpcTx)
+  implicit val jf_rpc_tx = jsonFormat22(RpcTx)
   implicit val jf_rpc_uncle = jsonFormat1(RpcUncle)
   implicit val jf_rpc_res = jsonFormat22(RpcBlockResult)
   implicit val jf_rpc_bl = jsonFormat3(RpcBlock)
@@ -496,7 +521,7 @@ object EthRpcJson extends JsonCommon {
   implicit val jf_rpc_ws_mem = jsonFormat3(RpcWsMempoolResult)  
   implicit val jf_rpc_ws_res = jsonFormat2(RpcResult)
   
-  implicit val jf_rpc_mem_tx = jsonFormat20(RpcMempoolTransaction)  
+  implicit val jf_rpc_mem_tx = jsonFormat21(RpcMempoolTransaction)  
   implicit val jf_rpc_mem_tx_res = jsonFormat3(RpcMempoolTransactionResult)  
 
   implicit val jf_rpc_state = jsonFormat4(RpcTraceState)
