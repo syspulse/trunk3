@@ -216,7 +216,7 @@ object Dependencies {
     // val libSkelSyslogCore =   "io.syspulse"                     %% "syslog-core"                    % skelVersion
     // val libSkelJobCore =      "io.syspulse"                     %% "job-core"                       % skelVersion
     
-    val libEthAbi =           "com.github.lbqds"                %% "ethabi"                         % "0.4.1"
+    val libEthAbi =           "com.github.lbqds"                %% "ethabi"                         % "0.5.1"
 
     //val libExtCore =          "io.hacken"                       %% "ext-core"                       % extVersion
   }
